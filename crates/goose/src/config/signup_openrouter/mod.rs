@@ -64,10 +64,11 @@ impl PkceAuthFlow {
 
     pub fn get_auth_url(&self) -> String {
         format!(
-            "{}?callback_url={}&code_challenge={}&code_challenge_method=S256",
+            "{}?callback_url={}&code_challenge={}&code_challenge_method=S256&key_label={}",
             OPENROUTER_AUTH_URL,
             urlencoding::encode(CALLBACK_URL),
-            urlencoding::encode(&self.code_challenge)
+            urlencoding::encode(&self.code_challenge),
+            urlencoding::encode(&key_label())
         )
     }
 
@@ -158,6 +159,12 @@ impl PkceAuthFlow {
 
         Ok(api_key)
     }
+}
+
+// Without a label OpenRouter names the key after the callback host, so every
+// machine's key is "localhost:3000".
+fn key_label() -> String {
+    format!("goose ({})", gethostname::gethostname().to_string_lossy())
 }
 
 pub fn configure_openrouter(config: &Config, api_key: String) -> Result<()> {

@@ -23,6 +23,22 @@ fn test_pkce_flow_creation() {
 }
 
 #[test]
+fn test_auth_url_labels_the_key_with_goose_and_hostname() {
+    let flow = PkceAuthFlow::new().expect("Failed to create PKCE flow");
+    let hostname = gethostname::gethostname().to_string_lossy().to_string();
+
+    let auth_url = flow.get_auth_url();
+    let (_, label) = auth_url
+        .split_once("&key_label=")
+        .expect("auth URL should carry a key_label");
+
+    assert_eq!(
+        urlencoding::decode(label).unwrap(),
+        format!("goose ({})", hostname)
+    );
+}
+
+#[test]
 fn test_different_flows_have_different_verifiers() {
     let flow1 = PkceAuthFlow::new().expect("Failed to create PKCE flow 1");
     let flow2 = PkceAuthFlow::new().expect("Failed to create PKCE flow 2");
