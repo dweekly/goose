@@ -146,11 +146,15 @@ pub async fn handle_configure() -> anyhow::Result<()> {
     let _cursor_restore = CursorRestoreGuard;
     let config = Config::global();
 
-    if !config.exists() {
+    if needs_first_time_setup(config) {
         handle_first_time_setup(config).await
     } else {
         handle_existing_config().await
     }
+}
+
+pub fn needs_first_time_setup(config: &Config) -> bool {
+    !config.exists() || config.get_goose_provider().is_err()
 }
 
 #[cfg(feature = "telemetry")]
@@ -225,7 +229,9 @@ async fn handle_first_time_setup(config: &Config) -> anyhow::Result<()> {
     println!();
 
     #[cfg(feature = "telemetry")]
-    configure_telemetry_consent_dialog()?;
+    if get_telemetry_choice().is_none() {
+        configure_telemetry_consent_dialog()?;
+    }
 
     println!();
     cliclack::intro(style(" goose-configure ").on_cyan().black())?;
@@ -251,7 +257,6 @@ async fn handle_first_time_setup(config: &Config) -> anyhow::Result<()> {
     match setup_method {
         "openrouter" => {
             if let Err(e) = handle_openrouter_auth().await {
-                let _ = config.clear();
                 println!(
                     "\n  {} OpenRouter authentication failed: {} \n  Please try again or use manual configuration",
                     style("Error").red().italic(),
@@ -261,7 +266,6 @@ async fn handle_first_time_setup(config: &Config) -> anyhow::Result<()> {
         }
         "tetrate" => {
             if let Err(e) = handle_tetrate_auth().await {
-                let _ = config.clear();
                 println!(
                     "\n  {} Tetrate Agent Router Service authentication failed: {} \n  Please try again or use manual configuration",
                     style("Error").red().italic(),
@@ -269,11 +273,11 @@ async fn handle_first_time_setup(config: &Config) -> anyhow::Result<()> {
                 );
             }
         }
-        "manual" => handle_manual_provider_setup(config).await,
+        "manual" => handle_manual_provider_setup().await,
         _ => unreachable!(),
     }
 
-    if config.exists() {
+    if !needs_first_time_setup(config) {
         configure_first_time_goose_mode(config, select_goose_mode)?;
     }
     Ok(())
@@ -299,7 +303,7 @@ fn configure_first_time_goose_mode(
     Ok(())
 }
 
-async fn handle_manual_provider_setup(config: &Config) {
+async fn handle_manual_provider_setup() {
     match configure_provider_dialog().await {
         Ok(true) => {
             println!(
@@ -313,15 +317,13 @@ async fn handle_manual_provider_setup(config: &Config) {
             });
         }
         Ok(false) => {
-            let _ = config.clear();
             println!(
-                "\n  {}: We did not save your config, inspect your credentials\n   and run '{}' again to ensure goose can connect",
+                "\n  {}: We could not set up your provider, inspect your credentials\n   and run '{}' again to ensure goose can connect",
                 style("Warning").yellow().italic(),
                 style("goose configure").cyan()
             );
         }
         Err(e) => {
-            let _ = config.clear();
             print_manual_config_error(&e);
         }
     }
@@ -2434,6 +2436,34 @@ mod tests {
 
     fn no_prompt() -> anyhow::Result<GooseMode> {
         panic!("goose mode prompt should not be shown");
+    }
+
+    #[test]
+    fn first_time_setup_is_needed_without_a_config_file() {
+        let _guard = env_lock::lock_env([("GOOSE_PROVIDER", None::<&str>)]);
+        let temp_dir = TempDir::new().unwrap();
+
+        assert!(needs_first_time_setup(&test_config(&temp_dir)));
+    }
+
+    #[test]
+    fn first_time_setup_is_needed_when_config_has_no_provider() {
+        let _guard = env_lock::lock_env([("GOOSE_PROVIDER", None::<&str>)]);
+        let temp_dir = TempDir::new().unwrap();
+        let config = test_config(&temp_dir);
+        config.set_goose_mode(GooseMode::Approve).unwrap();
+
+        assert!(needs_first_time_setup(&test_config(&temp_dir)));
+    }
+
+    #[test]
+    fn first_time_setup_is_not_needed_once_a_provider_is_configured() {
+        let _guard = env_lock::lock_env([("GOOSE_PROVIDER", None::<&str>)]);
+        let temp_dir = TempDir::new().unwrap();
+        let config = test_config(&temp_dir);
+        goose::config::set_active_provider(&config, "openrouter", "some-model").unwrap();
+
+        assert!(!needs_first_time_setup(&test_config(&temp_dir)));
     }
 
     #[test]

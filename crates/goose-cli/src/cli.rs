@@ -18,7 +18,9 @@ use goose_mcp::{AutoVisualiserRouter, ComputerControllerServer, MemoryServer, Tu
 
 #[cfg(feature = "telemetry")]
 use crate::commands::configure::configure_telemetry_consent_dialog;
-use crate::commands::configure::{configure_provider_dialog, handle_configure};
+use crate::commands::configure::{
+    configure_provider_dialog, handle_configure, needs_first_time_setup,
+};
 use crate::commands::info::handle_info;
 use crate::commands::plugin::{handle_plugin_install, handle_plugin_update};
 use crate::commands::recipe::{handle_deeplink, handle_list, handle_open, handle_validate};
@@ -2782,7 +2784,7 @@ async fn handle_local_models_command(command: LocalModelsCommand) -> Result<()> 
 }
 
 async fn handle_default_session() -> Result<()> {
-    if !Config::global().exists() {
+    if needs_first_time_setup(Config::global()) {
         return handle_configure().await;
     }
 
